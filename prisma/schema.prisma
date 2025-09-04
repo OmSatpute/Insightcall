@@ -1,0 +1,254 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  role          UserRole  @default(USER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts Account[]
+  sessions Session[]
+  calls    Call[]
+  teams    TeamMember[]
+  organizations OrganizationMember[]
+  callDeleteRequests CallDeleteRequest[] @relation("UserToDeleteRequests")
+  callParticipants CallParticipant[]
+  callNotes CallNote[]
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Organization {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  domain      String?  // for email domain restrictions
+  settings    String?  // JSON string for org settings
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members OrganizationMember[]
+  teams      Team[]
+  calls      Call[]
+}
+
+model OrganizationMember {
+  id             String           @id @default(cuid())
+  role           OrganizationRole @default(MEMBER)
+  userId         String
+  organizationId String
+  joinedAt       DateTime         @default(now())
+  invitedBy      String?
+  status         InviteStatus     @default(ACTIVE)
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+}
+
+model Team {
+  id             String   @id @default(cuid())
+  name           String
+  description    String?
+  organizationId String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members      TeamMember[]
+  calls        Call[]
+}
+
+model TeamMember {
+  id     String   @id @default(cuid())
+  role   TeamRole @default(MEMBER)
+  userId String
+  teamId String
+  joinedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, teamId])
+}
+
+model Call {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  duration    Int      // in seconds
+  recordingUrl String?
+  transcript  String?
+  sentiment   Sentiment?
+  status      CallStatus @default(COMPLETED)
+  scheduledFor DateTime? // when the call is scheduled for (for SCHEDULED calls)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  userId         String
+  teamId         String?
+  organizationId String
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team         Team?        @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  insights CallInsight[]
+  participants CallParticipant[]
+  deleteRequests CallDeleteRequest[] @relation("CallToDeleteRequests")
+  notes CallNote[]
+}
+
+model CallInsight {
+  id          String   @id @default(cuid())
+  type        InsightType
+  content     String
+  confidence  Float
+  timestamp   Int      // in seconds from call start
+  createdAt   DateTime @default(now())
+
+  callId String
+  call   Call   @relation(fields: [callId], references: [id], onDelete: Cascade)
+}
+
+model CallParticipant {
+  id     String @id @default(cuid())
+  name   String
+  email  String?
+  role   String?
+  userId String?
+  callId String
+
+  call Call @relation(fields: [callId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+}
+
+model CallDeleteRequest {
+  id        String   @id @default(cuid())
+  callId    String
+  userId    String
+  createdAt DateTime @default(now())
+  status    DeleteRequestStatus @default(PENDING)
+
+  call   Call   @relation("CallToDeleteRequests", fields: [callId], references: [id], onDelete: Cascade)
+  user   User   @relation("UserToDeleteRequests", fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CallNote {
+  id        String   @id @default(cuid())
+  content   String
+  userId    String
+  callId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  call Call @relation(fields: [callId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum UserRole {
+  USER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum OrganizationRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum TeamRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum InviteStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+}
+
+enum CallStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  EXPIRED
+  CANCELLED
+}
+
+enum Sentiment {
+  POSITIVE
+  NEUTRAL
+  NEGATIVE
+  MIXED
+}
+
+enum InsightType {
+  ACTION_ITEM
+  SENTIMENT_ANALYSIS
+  KEY_TOPIC
+  FOLLOW_UP
+  OBJECTION
+  OPPORTUNITY
+}
+
+enum DeleteRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
